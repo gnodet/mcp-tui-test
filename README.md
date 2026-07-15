@@ -206,16 +206,39 @@ expect_text(pattern="Welcome", session_id="test1", timeout=5)
 Wait for text to appear on the current screen buffer (buffer mode only). Unlike
 `expect_text`, this polls the live screen grid, so it answers "is this visible
 on screen right now?" Useful for animated TUIs that repaint asynchronously.
+Supports regex matching via the `regex` parameter.
 
 **Parameters:**
-- `text` (required): Text to wait for on the current screen
+- `text` (required): Text (or regex pattern) to wait for on the current screen
+- `session_id` (optional): Session identifier (default: "default")
+- `timeout` (optional): Maximum time to wait in seconds (default: 10.0)
+- `poll_interval` (optional): Seconds between screen checks (default: 0.2)
+- `regex` (optional): If True, treat text as a regex pattern (default: False)
+
+**Examples:**
+```python
+# Plain text matching
+wait_for_text(text="Overview", session_id="test1", timeout=10)
+
+# Regex matching
+wait_for_text(text=r"Score: \d+", session_id="test1", regex=True)
+```
+
+### `wait_for_text_gone` (Buffer Mode Only)
+Wait for text to disappear from the current screen buffer. The inverse of
+`wait_for_text`: polls the live screen grid until the given text is no longer
+visible. Useful for waiting until a loading indicator, progress bar, or
+transient message has cleared.
+
+**Parameters:**
+- `text` (required): Text to wait for to disappear from the current screen
 - `session_id` (optional): Session identifier (default: "default")
 - `timeout` (optional): Maximum time to wait in seconds (default: 10.0)
 - `poll_interval` (optional): Seconds between screen checks (default: 0.2)
 
 **Example:**
-```
-wait_for_text(text="Overview", session_id="test1", timeout=10)
+```python
+wait_for_text_gone(text="Loading...", session_id="test1", timeout=15)
 ```
 
 ### `assert_contains`
@@ -229,6 +252,20 @@ Assert that the current screen contains specific text.
 **Example:**
 ```python
 assert_contains(text="Counter value: 1", session_id="test1")
+```
+
+### `assert_not_contains`
+Assert that the current screen does NOT contain specific text. The inverse of
+`assert_contains`.
+
+**Parameters:**
+- `text` (required): Text to verify is absent from the current screen
+- `session_id` (optional): Session identifier (default: "default")
+- `use_buffer` (optional): Check buffer/stream mode. Auto-detects if None (default: None)
+
+**Example:**
+```python
+assert_not_contains(text="Error", session_id="test1")
 ```
 
 ### `assert_at_position` (Buffer Mode Only)

@@ -399,7 +399,8 @@ async def wait_for_text(
     text: str,
     session_id: str = "default",
     timeout: float = 10.0,
-    poll_interval: float = 0.2
+    poll_interval: float = 0.2,
+    regex: bool = False
 ) -> str:
     """
     Wait for text to appear on the CURRENT screen buffer (buffer mode only).
@@ -410,10 +411,11 @@ async def wait_for_text(
     screen repaints asynchronously after a keypress.
 
     Args:
-        text: Text to wait for on the current screen
+        text: Text (or regex pattern when regex=True) to wait for on the current screen
         session_id: Session identifier (default: "default")
         timeout: Maximum time to wait in seconds (default: 10.0)
         poll_interval: Seconds between screen checks (default: 0.2)
+        regex: If True, treat text as a regex pattern (default: False)
 
     Returns:
         Status message indicating if text became visible on screen
@@ -431,14 +433,67 @@ async def wait_for_text(
         deadline = loop.time() + timeout
         while True:
             # get_buffer_display drains pending output before rendering
-            if text in session.get_buffer_display():
-                return f"✓ Found '{text}' on screen (session: {session_id})"
+            display = session.get_buffer_display()
+            if regex:
+                if re.search(text, display):
+                    return f"✓ Found '{text}' on screen (session: {session_id})"
+            else:
+                if text in display:
+                    return f"✓ Found '{text}' on screen (session: {session_id})"
             if loop.time() >= deadline:
                 return f"✗ Timeout: '{text}' did not appear on screen within {timeout}s"
             await asyncio.sleep(poll_interval)
 
     except Exception as e:
         return f"✗ Failed to wait for text: {str(e)}"
+
+
+
+@mcp.tool()
+async def wait_for_text_gone(
+    text: str,
+    session_id: str = "default",
+    timeout: float = 10.0,
+    poll_interval: float = 0.2
+) -> str:
+    """
+    Wait for text to disappear from the CURRENT screen buffer (buffer mode only).
+
+    The inverse of wait_for_text: polls the live screen grid until the given
+    text is no longer visible. Useful for waiting until a loading indicator,
+    progress bar, or transient message has cleared.
+
+    Args:
+        text: Text to wait for to disappear from the current screen
+        session_id: Session identifier (default: "default")
+        timeout: Maximum time to wait in seconds (default: 10.0)
+        poll_interval: Seconds between screen checks (default: 0.2)
+
+    Returns:
+        Status message indicating if text disappeared from the screen
+    """
+    try:
+        if session_id not in sessions:
+            return f"✗ No active session found: {session_id}"
+
+        session = sessions[session_id]
+
+        if session.mode != "buffer":
+            return f"✗ Buffer mode required for wait_for_text_gone. Session '{session_id}' is in stream mode."
+
+        # Poll the live grid until the text is gone, or we run out of time.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            # get_buffer_display drains pending output before rendering
+            if text not in session.get_buffer_display():
+                return f"✓ '{text}' is no longer on screen"
+            if loop.time() >= deadline:
+                return f"✗ Timeout: '{text}' still visible after {timeout}s"
+            await asyncio.sleep(poll_interval)
+
+    except Exception as e:
+        return f"✗ Failed to wait for text gone: {str(e)}"
 
 
 @mcp.tool()
@@ -476,6 +531,48 @@ def assert_contains(
             return f"✓ Assertion passed: Found '{text}' in output"
         else:
             return f"✗ Assertion failed: '{text}' not found in output"
+
+    except Exception as e:
+        return f"✗ Failed to assert: {str(e)}"
+
+
+
+@mcp.tool()
+def assert_not_contains(
+    text: str,
+    session_id: str = "default",
+    use_buffer: Optional[bool] = None
+) -> str:
+    """
+    Assert that the current screen does NOT contain specific text.
+
+    Args:
+        text: Text to verify is absent from the current screen
+        session_id: Session identifier (default: "default")
+        use_buffer: Check buffer if True, stream if False. Auto-detect if None (default: None)
+
+    Returns:
+        Success or failure message
+    """
+    try:
+        if session_id not in sessions:
+            return f"✗ No active session found: {session_id}"
+
+        session = sessions[session_id]
+
+        # Determine which mode to use
+        if use_buffer is None:
+            use_buffer = (session.mode == "buffer")
+
+        if use_buffer and session.mode == "buffer":
+            output = session.get_buffer_display()
+        else:
+            output = session.get_stream_output(include_ansi=False)
+
+        if text not in output:
+            return f"✓ Assertion passed: '{text}' not found in output"
+        else:
+            return f"✗ Assertion failed: '{text}' was found in output"
 
     except Exception as e:
         return f"✗ Failed to assert: {str(e)}"
