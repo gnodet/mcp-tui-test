@@ -64,11 +64,13 @@ class ScreenSession:
             # Drain ALL currently-buffered output so pyte renders the latest
             # complete frame. A single read only advances the buffer by one
             # chunk, which desyncs on animated TUIs that emit faster than that.
-            while True:
+            total = 0
+            while total < 1_048_576:  # 1 MiB ceiling per drain call
                 output = self.process.read_nonblocking(size=8192, timeout=0)
                 if not output:
                     break
                 self.stream.feed(output)
+                total += len(output)
         except pexpect.TIMEOUT:
             pass  # Caught up to the pty buffer, that's fine
         except pexpect.EOF:
@@ -178,6 +180,10 @@ class ScreenSession:
                 regions.append((y, start, x - 1, color, "".join(text)))
         return regions
 
+    def is_alive(self) -> bool:
+        """Check if the underlying process is still running."""
+        return self.process.isalive()
+
     def close(self):
         """Close the session."""
         self.process.close()
@@ -185,6 +191,20 @@ class ScreenSession:
 
 # Store active TUI sessions
 sessions: Dict[str, ScreenSession] = {}
+
+
+def _get_session(session_id: str) -> tuple[Optional[ScreenSession], Optional[str]]:
+    """Get a session, returning (session, None) or (None, error_message)."""
+    if session_id not in sessions:
+        return None, f"✗ No active session found: {session_id}"
+    session = sessions[session_id]
+    if not session.is_alive():
+        exit_code = session.process.exitstatus
+        signal_code = session.process.signalstatus
+        if signal_code is not None:
+            return None, f"✗ Process in session '{session_id}' was killed by signal {signal_code}"
+        return None, f"✗ Process in session '{session_id}' has exited (exit code: {exit_code})"
+    return session, None
 
 
 @mcp.tool()
@@ -211,7 +231,15 @@ async def launch_tui(
     try:
         # Parse dimensions
         if dimensions:
-            width, height = map(int, dimensions.split('x'))
+            try:
+                parts = dimensions.split('x')
+                if len(parts) != 2:
+                    return f"✗ Invalid dimensions format: '{dimensions}'. Expected WIDTHxHEIGHT (e.g., '80x24')"
+                width, height = int(parts[0]), int(parts[1])
+                if width <= 0 or height <= 0:
+                    return f"✗ Invalid dimensions: width and height must be positive (got {width}x{height})"
+            except ValueError:
+                return f"✗ Invalid dimensions format: '{dimensions}'. Expected WIDTHxHEIGHT with numeric values"
         else:
             width, height = 80, 24
 
@@ -257,10 +285,10 @@ async def send_keys(
         Status message
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
-        session = sessions[session_id]
         # Decode Python escape sequences (\x1b, \n, \t, etc.)
         decoded_keys = codecs.decode(keys, 'unicode_escape')
         await session.send(decoded_keys)
@@ -293,10 +321,9 @@ def capture_screen(
         Current screen content
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         # Determine which mode to use
         if use_buffer is None:
@@ -337,10 +364,9 @@ async def expect_text(
         Status message indicating if text was found
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         # Wait for the pattern in a worker thread so the event loop stays
         # responsive; restore the original timeout afterwards.
@@ -393,16 +419,15 @@ async def wait_for_text(
         Status message indicating if text became visible on screen
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         if session.mode != "buffer":
             return f"✗ Buffer mode required for wait_for_text. Session '{session_id}' is in stream mode; use expect_text instead."
 
         # Poll the live grid until the text shows up, or we run out of time.
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while True:
             # get_buffer_display drains pending output before rendering
@@ -434,10 +459,9 @@ def assert_contains(
         Success or failure message
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         # Determine which mode to use
         if use_buffer is None:
@@ -477,10 +501,9 @@ def assert_at_position(
         Success or failure message
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         if session.mode != "buffer":
             return f"✗ Buffer mode required for position-based assertions. Session '{session_id}' is in stream mode."
@@ -513,10 +536,9 @@ def get_cursor_position(
         Cursor position as (row, col)
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         if session.mode != "buffer":
             return f"✗ Buffer mode required for cursor position. Session '{session_id}' is in stream mode."
@@ -550,10 +572,9 @@ def get_screen_region(
         Text content of the specified region
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         if session.mode != "buffer":
             return f"✗ Buffer mode required for region extraction. Session '{session_id}' is in stream mode."
@@ -592,10 +613,9 @@ def get_line(
         Text content of the specified line
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         if session.mode != "buffer":
             return f"✗ Buffer mode required for line extraction. Session '{session_id}' is in stream mode."
@@ -630,10 +650,9 @@ def find_highlighted(
         The highlighted regions as row, column range, background color, and text
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         if session.mode != "buffer":
             return f"✗ Buffer mode required for find_highlighted. Session '{session_id}' is in stream mode."
@@ -712,10 +731,9 @@ async def send_ctrl(
         Status message
     """
     try:
-        if session_id not in sessions:
-            return f"✗ No active session found: {session_id}"
-
-        session = sessions[session_id]
+        session, error = _get_session(session_id)
+        if error:
+            return error
 
         # Convert key to control character
         ctrl_char = chr(ord(key.lower()) - ord('a') + 1)
