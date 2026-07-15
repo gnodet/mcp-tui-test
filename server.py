@@ -402,7 +402,7 @@ async def wait_for_text(
             return f"✗ Buffer mode required for wait_for_text. Session '{session_id}' is in stream mode; use expect_text instead."
 
         # Poll the live grid until the text shows up, or we run out of time.
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         while True:
             # get_buffer_display drains pending output before rendering
