@@ -14,9 +14,20 @@ dependencies = [
     "pyte>=0.8.0"
 ]
 
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.23.0",
+    "pytest-timeout>=2.2.0",
+]
+
 [project.urls]
 Homepage = "https://github.com/GeorgePearse/mcp-tui-test"
 Repository = "https://github.com/GeorgePearse/mcp-tui-test"
 
 [project.scripts]
 mcp-tui-test = "server:mcp.run"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+timeout = 30
