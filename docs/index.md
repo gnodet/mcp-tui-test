@@ -100,6 +100,30 @@ Or if installed as a package:
 }
 ```
 
+### Configure in Claude Code (project-scoped)
+
+For a project-scoped server, add a `.mcp.json` file to the root of the project you want to test from:
+
+```json
+{
+  "mcpServers": {
+    "tui-test": {
+      "command": "/path/to/mcp-tui-test/.venv/bin/python",
+      "args": ["/path/to/mcp-tui-test/server.py"],
+      "cwd": "/path/to/mcp-tui-test"
+    }
+  }
+}
+```
+
+Claude Code will prompt to approve project-scoped servers found in `.mcp.json` before using them. To approve it non-interactively (e.g. for CI or a shared repo), add it to `.claude/settings.local.json`:
+
+```json
+{
+  "enabledMcpjsonServers": ["tui-test"]
+}
+```
+
 ## Available Tools
 
 ### `launch_tui`

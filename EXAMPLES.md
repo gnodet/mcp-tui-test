@@ -368,6 +368,81 @@ send_keys(keys="q", session_id="htop2")
 close_session(session_id="htop2")
 ```
 
+### Example 13: Waiting for Async Screen Updates (Buffer Mode)
+
+`wait_for_text` polls the live screen buffer until the given text is visible.
+Unlike `expect_text`, which searches the accumulated output stream (including
+text that has scrolled off), `wait_for_text` answers "is this visible on
+screen right now?" -- ideal for animated TUIs that repaint asynchronously.
+
+```python
+# Launch a dashboard that loads data asynchronously
+launch_tui(
+    command="python dashboard.py",
+    mode="buffer",
+    session_id="dash",
+    dimensions="120x40"
+)
+
+# expect_text matches the output stream -- good for initial startup text
+expect_text(pattern="Loading", session_id="dash")
+
+# wait_for_text polls the live screen -- good for content that replaces
+# the loading indicator after an async fetch
+wait_for_text(text="Overview", session_id="dash", timeout=15)
+
+# The dashboard is now fully rendered; verify layout
+assert_at_position(text="Overview", row=0, col=0, session_id="dash")
+
+# Trigger a refresh and wait for updated data
+send_keys(keys="r", session_id="dash")
+wait_for_text(text="Last updated:", session_id="dash", timeout=10, poll_interval=0.5)
+
+# Capture the final screen for inspection
+capture_screen(session_id="dash", use_buffer=True)
+
+close_session(session_id="dash")
+```
+
+### Example 14: Verifying Selected Items (Buffer Mode)
+
+`find_highlighted` scans the screen buffer for cells whose background color
+differs from the normal background. Many TUI menus mark the selected item
+with a highlight color that plain-text captures hide; this tool reveals it.
+
+```python
+# Launch a menu application in buffer mode
+launch_tui(
+    command="python menu_app.py",
+    mode="buffer",
+    session_id="menu",
+    dimensions="80x24"
+)
+
+# Wait for the menu to render
+wait_for_text(text="Main Menu", session_id="menu", timeout=5)
+
+# Check which item is highlighted by default (auto-detect background)
+find_highlighted(session_id="menu")
+# Example output:
+#   row 2, cols 4-30 (bg 264f78): '  Home  '
+
+# Navigate down two items
+send_keys(keys="\x1b[B", session_id="menu")  # Down arrow
+send_keys(keys="\x1b[B", session_id="menu")  # Down arrow
+
+# Verify the third item is now highlighted, filtering by a known bg color
+find_highlighted(session_id="menu", bg="264f78")
+# Example output:
+#   row 4, cols 4-30 (bg 264f78): '  Settings  '
+
+# Select the item and verify the new screen
+send_keys(keys="\n", session_id="menu")
+wait_for_text(text="Settings", session_id="menu", timeout=5)
+
+close_session(session_id="menu")
+```
+
 ## Tips for Effective TUI Testing
 
 ### When to Use Stream vs Buffer Mode
